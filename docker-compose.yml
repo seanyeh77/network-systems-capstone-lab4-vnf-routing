@@ -1,0 +1,86 @@
+# Usage:
+#   1. docker compose up -d                # start ONOS + Prometheus + Grafana (auto-activates apps)
+#   2. sudo mn --custom diamond.py --topo diamond \
+#         --controller=remote,ip=127.0.0.1,port=6653 \
+#         --switch=ovsk,protocols=OpenFlow13
+#   3. uv run metrics_exporter.py          # start exporter on :9100
+#   4. uv run vnf_routing.py               # start VNF
+#   5. Open http://localhost:3000  (admin / admin)  → SDN Diamond Topology
+
+services:
+
+  onos:
+    image: onosproject/onos:latest
+    platform: linux/amd64
+    container_name: sdn_onos
+    tty: true
+    ports:
+      - "8181:8181"   # REST / Northbound API
+      - "8101:8101"   # SSH CLI  (ssh -p 8101 karaf@localhost)
+      - "6653:6653"   # OpenFlow controller
+      - "6640:6640"   # OVSDB
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8181/onos/v1/devices", "-u", "onos:rocks"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  init-onos:
+    image: curlimages/curl:latest
+    container_name: sdn_init_onos
+    depends_on:
+      onos:
+        condition: service_healthy
+    command: >
+      sh -c "
+      sleep 5 &&
+      curl -X POST -u onos:rocks http://onos:8181/onos/v1/applications/org.onosproject.openflow/active &&
+      curl -X POST -u onos:rocks http://onos:8181/onos/v1/applications/org.onosproject.proxyarp/active &&
+      echo 'ONOS apps activated'
+      "
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: sdn_prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    # Allow Prometheus (inside container) to reach metrics_exporter on the host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - onos
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:9090/-/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: sdn_grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/provisioning/dashboards/sdn_dashboard.json
+    volumes:
+      - ./grafana_provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  grafana_data:

@@ -1,0 +1,11 @@
+global:
+  scrape_interval:     5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: 'sdn_exporter'
+    static_configs:
+      # host.docker.internal resolves to the Docker host via extra_hosts in compose.
+      # If running Prometheus natively (not in Docker), change to 127.0.0.1.
+      - targets: ['host.docker.internal:9100']
+    metrics_path: '/metrics'

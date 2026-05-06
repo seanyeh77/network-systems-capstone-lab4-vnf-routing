@@ -1,0 +1,11 @@
+[project]
+name = "sdn-project"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "mininet>=2.3.0.dev6",
+    "prometheus-client>=0.20.0",
+    "requests>=2.33.1",
+]
